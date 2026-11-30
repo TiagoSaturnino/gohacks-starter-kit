@@ -274,14 +274,16 @@ class Store:
         if not validados:
             return 0
 
-        conn = getattr(self, 'conn', None) or getattr(self, '_conn', None)
-        fechar = False
-        if conn is None:
+        conn_attr = getattr(self, '_conn', None) or getattr(self, 'conn', None)
+        if callable(conn_attr):
+            ctx = conn_attr()
+        elif conn_attr is not None:
+            ctx = conn_attr
+        else:
             db_target = getattr(self, 'db_path', None) or getattr(self, 'path', 'data/guardiao.db')
-            conn = sqlite3.connect(str(db_target))
-            fechar = True
+            ctx = sqlite3.connect(str(db_target))
 
-        try:
+        with ctx as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS transacoes_auditadas (
                     lote_remessa TEXT NOT NULL,
@@ -313,7 +315,6 @@ class Store:
                 """, (item.lote_remessa, item.titulo_id, item.valor, item.status_guardiao,
                        item.motivo, item.decidido_por, h, agora_iso))
             conn.commit()
-            return len(validados)
-        finally:
-            if fechar:
-                conn.close()
+        if callable(conn_attr) and hasattr(ctx, 'close'):
+            ctx.close()
+        return len(validados)
