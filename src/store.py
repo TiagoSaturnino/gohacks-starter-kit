@@ -263,3 +263,58 @@ class Store:
             "COALESCE(SUM(cost_usd),0) AS cost_usd FROM usos_ia"
         )
         return rows[0]
+
+    def registrar_transacoes_auditadas(self, registros: list[dict]) -> int:
+        """Valida com Pydantic v2 e persiste títulos auditados de forma idempotente."""
+        import hashlib, sqlite3
+        from datetime import datetime, timezone
+        from src.schemas import TransacaoAuditada
+
+        validados = [TransacaoAuditada.model_validate(r) for r in registros]
+        if not validados:
+            return 0
+
+        conn_attr = getattr(self, '_conn', None) or getattr(self, 'conn', None)
+        if callable(conn_attr):
+            ctx = conn_attr()
+        elif conn_attr is not None:
+            ctx = conn_attr
+        else:
+            db_target = getattr(self, 'db_path', None) or getattr(self, 'path', 'data/guardiao.db')
+            ctx = sqlite3.connect(str(db_target))
+
+        with ctx as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS transacoes_auditadas (
+                    lote_remessa TEXT NOT NULL,
+                    titulo_id TEXT NOT NULL,
+                    valor REAL NOT NULL,
+                    status_guardiao TEXT NOT NULL,
+                    motivo TEXT NOT NULL DEFAULT '',
+                    decidido_por TEXT NOT NULL DEFAULT 'sistema',
+                    hash_auditoria TEXT NOT NULL,
+                    atualizado_em TEXT NOT NULL,
+                    PRIMARY KEY (lote_remessa, titulo_id)
+                )
+            """)
+            agora_iso = datetime.now(timezone.utc).isoformat()
+            for item in validados:
+                payload = f"{item.lote_remessa}|{item.titulo_id}|{item.valor:.2f}|{item.status_guardiao}|{item.motivo}"
+                h = hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]
+                conn.execute("""
+                    INSERT INTO transacoes_auditadas
+                        (lote_remessa, titulo_id, valor, status_guardiao, motivo, decidido_por, hash_auditoria, atualizado_em)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(lote_remessa, titulo_id) DO UPDATE SET
+                        valor = excluded.valor,
+                        status_guardiao = excluded.status_guardiao,
+                        motivo = excluded.motivo,
+                        decidido_por = excluded.decidido_por,
+                        hash_auditoria = excluded.hash_auditoria,
+                        atualizado_em = excluded.atualizado_em
+                """, (item.lote_remessa, item.titulo_id, item.valor, item.status_guardiao,
+                       item.motivo, item.decidido_por, h, agora_iso))
+            conn.commit()
+        if callable(conn_attr) and hasattr(ctx, 'close'):
+            ctx.close()
+        return len(validados)

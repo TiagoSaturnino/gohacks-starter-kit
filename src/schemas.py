@@ -82,3 +82,13 @@ class Decisao(BaseModel):
     decidido_por: str = Field(min_length=1, max_length=80)
     origem: OrigemDecisao
     motivo: Optional[str] = Field(default=None, max_length=300)
+
+
+class TransacaoAuditada(BaseModel):
+    """Contrato estrito validado antes da gravação idempotente no SQLite."""
+    lote_remessa: str = Field(min_length=1)
+    titulo_id: str = Field(min_length=1)
+    valor: float = Field(ge=0)
+    status_guardiao: str = Field(min_length=1)
+    motivo: str = ""
+    decidido_por: str = "sistema"
