@@ -103,6 +103,11 @@ def executar(agora: str, sem_ia: bool = True, sem_slack: bool = True, dados: Opt
             explicacoes = [f"(explicação indisponível: {type(erro).__name__})"]
 
     r = relatorio.calcular(base, pol, alertas, retidos, liberados_humano, n_acionamentos)
+    if Path(saida).is_file():
+        df_saida = pd.read_csv(saida).fillna("")
+        if {'lote_remessa', 'titulo_id', 'valor', 'status_guardiao'}.issubset(df_saida.columns):
+            store.registrar_transacoes_auditadas(df_saida.to_dict(orient='records'))
+
     r.update({"agora": agora, "modo": "deterministico" if sem_ia else "com_ia",
               "retidos_ids": sorted(retidos), "explicacoes": explicacoes, "explicacoes_md": explicacoes_md})
     saida_dir.mkdir(parents=True, exist_ok=True)
